@@ -2113,13 +2113,17 @@ function renderTasks() {
   // جرس التنبيهات (أعلى الشاشة بجانب الإعدادات): نافذة مستقلة تجمع كل ما في التطبيق مما يحتاج انتباهه، مفصّلة ومقسّمة بالمصدر.
   // كل تنبيه: [القسم، النص، التبويب، القسم الفرعي في «حياتي»]
   try {
-    const al = [];
+    let al = [];
     for (const x of items.filter((x) => itemLate(x))) al.push(['متأخر', x.split(' ← ')[0], 'today']);
     for (const l of boardSection('اعتمادات معلّقة').split('\n').filter((l) => l.startsWith('- ') && !/:\s*0\s*$/.test(l)).map((l) => l.slice(2).trim()).filter((l) => !demo || !/^إيميلات تواصل/.test(l))) al.push(['ينتظر اعتمادك', l, 'projects']);
     for (const x of props) { const a = proposalAge(x); if (a != null && a >= PROPOSAL_OLD_DAYS) al.push(['مقترحات قديمة', `${x.split(' ← ')[0]} · منذ ${a} يوماً`, 'upcoming']); }
     const gp = goalsPending(); if (gp) al.push(['العادات', `${gp} عادة لم تُسجَّل لفترتها`, 'goals', 'goals']);
     const fd = finReady() ? finData() : null;
     if (fd) for (const a of finAlerts(fd)) al.push(['المالية', a[0], 'goals', 'money']);
+    // المتجاهَل يُحفظ بنصه: يعود التنبيه وحده حين يتغير وضعه (عدد أو نسبة جديدة)
+    const dis = alertsDismissed();
+    panel.alertsAll = al;
+    al = al.filter((a) => !dis.includes(a[0] + '|' + a[1]));
     panel.alerts = al;
     const bell = document.getElementById('bellBtn');
     if (bell) { bell.hidden = false; bell.textContent = al.length ? `🔔${al.length}` : '🔔'; bell.classList.toggle('on', al.length > 0); }
@@ -3611,6 +3615,7 @@ function setTasksOpen(open) {
 setTasksOpen(store.get('tasksOpen', 'off') === 'on');
 $('tasksHead').addEventListener('click', () => setTasksOpen(!$('tasksPanel').classList.contains('open')));
 $('eyeBtn').addEventListener('click', () => { moneyShown = !moneyShown; applyDemoChrome(); renderTasks(); });
+function alertsDismissed() { try { return JSON.parse(store.get('alerts.dismissed') || '[]'); } catch { return []; } }
 function renderAlerts() {
   const box = $('alertsBody'); box.replaceChildren();
   const al = panel.alerts || [];
@@ -3619,10 +3624,15 @@ function renderAlerts() {
   let last = '', ul = null;
   for (const [sec, t, to, life] of al) {
     if (sec !== last) { last = sec; box.append(uiEl('div', 'grp', `${sec} · ${al.filter((a) => a[0] === sec).length}`)); ul = uiEl('ul', 'bell-list'); box.append(ul); }
-    const li = uiEl('li', '', maskItem(t));
-    li.addEventListener('click', () => { $('alertsDlg').close(); panel.tab = to; panel.sub = ''; if (life) { panel.life = life; store.set('lifeTab', life); } store.set('tasksTab', to); setTasksOpen(true); renderTasks(); });
-    ul.append(li);
+    const li = uiEl('li');
+    const txt = uiEl('span', 'al-t', maskItem(t));
+    txt.addEventListener('click', () => { $('alertsDlg').close(); panel.tab = to; panel.sub = ''; if (life) { panel.life = life; store.set('lifeTab', life); } store.set('tasksTab', to); setTasksOpen(true); renderTasks(); });
+    const x = uiEl('button', 'al-x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'تجاهل هذا التنبيه');
+    x.addEventListener('click', () => { const keep = (panel.alertsAll || []).map((a) => a[0] + '|' + a[1]); const d = alertsDismissed().filter((k) => keep.includes(k)); d.push(sec + '|' + t); store.set('alerts.dismissed', JSON.stringify(d)); renderTasks(); renderAlerts(); });
+    li.append(txt, x); ul.append(li);
   }
+  const hiddenN = (panel.alertsAll || []).length - al.length;
+  if (hiddenN > 0) { const r = uiEl('button', 'link', `أظهر المتجاهَل (${hiddenN})`); r.type = 'button'; r.addEventListener('click', () => { store.set('alerts.dismissed', '[]'); renderTasks(); renderAlerts(); }); box.append(r); }
 }
 $('bellBtn').addEventListener('click', () => { renderAlerts(); $('alertsDlg').showModal(); });
 $('alertsClose').addEventListener('click', () => $('alertsDlg').close());

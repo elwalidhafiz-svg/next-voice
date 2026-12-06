@@ -238,7 +238,10 @@
   #alertsBody { max-height: 70vh; overflow-y: auto; }
   #alertsBody .grp { font-size: 12px; color: var(--muted); margin: 14px 0 4px; }
   #alertsBody ul { list-style: none; margin: 0; padding: 0; }
-  #alertsBody li { padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; cursor: pointer; line-height: 1.6; }
+  #alertsBody li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.6; }
+  #alertsBody .al-t { flex: 1; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+  #alertsBody .al-x { flex: none; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; width: 28px; height: 28px; font-size: 12px; cursor: pointer; }
+  #alertsBody .link { display: block; margin: 14px auto 0; }
   #alertsBody .appr { color: var(--muted); font-size: 13px; padding: 10px 0; }
   .tasks li.fin-alert { color: var(--warn); font-size: 13px; }
   .tasks .appr { font-size: 12px; color: var(--muted); padding: 8px 0 10px; }
@@ -394,6 +397,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=20261206d"></script>
+<script type="module" src="app.js?v=20261206e"></script>
 </body>
 </html>
