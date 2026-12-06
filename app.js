@@ -1793,7 +1793,8 @@ const fin = { data: null, at: 0, loading: false, err: '', open: 0, cat: '', addi
 const FIN_AR = { 'Housing': 'السكن', 'Home & Groceries': 'البيت والبقالة', 'Utilities & Telecom': 'الفواتير والجوال', 'Transport & Car': 'المواصلات والسيارة', 'Kids & School': 'الأطفال والمدارس', 'Medical': 'الصحة', 'Family Support': 'دعم الأهل', 'Government & IDs': 'رسوم حكومية', 'Domestic Help': 'عمالة منزلية', 'Eating Out & Leisure': 'الأكل والترفيه', 'Travel': 'السفر', 'Personal Shopping': 'مشتريات شخصية', 'Sport & Wellness': 'الرياضة', 'Subscriptions': 'الاشتراكات', 'Learning & Tools': 'التعلّم والأدوات', 'Charity & Zakat': 'الصدقة والزكاة', 'Business Costs': 'تكاليف العمل', 'Others': 'أخرى', 'Unknown': 'غير معروف' };
 const FIN_TYPES_AR = { 'Transfer': 'تحويل بين حساباتي (ليس مصروفاً)', 'Income': 'دخل', 'To Engine': 'إلى الاستثمار', 'From Engine': 'من الاستثمار', 'Loan Payment': 'سداد قسط', 'Loan In': 'قرض مستلم', 'Lending Out': 'سلفة لشخص', 'Lending Back': 'سلفة رجعت', 'Sell Asset': 'بيع أصل' };
 const finAr = (c) => FIN_AR[c] || c;
-const finNum = (n) => (moneyShown ? Math.round(n).toLocaleString('en-US') : '•••');
+// المبالغ الصغيرة غير الصحيحة تُعرض بكسورها (0.58 لا 1)؛ ما فوق الألف يُقرَّب
+const finNum = (n) => (!moneyShown ? '•••' : Math.abs(n) < 1000 && Math.abs(n - Math.round(n)) > 0.004 ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.round(n).toLocaleString('en-US'));
 const finReady = () => !!(store.get('fin.url') && store.get('fin.secret'));
 function finData() {
   if (!fin.data) { try { const c = JSON.parse(store.get('fin.cache') || 'null'); if (c && c.data) { fin.data = c.data; fin.at = 0; } } catch { /* لا لقطة */ } }
