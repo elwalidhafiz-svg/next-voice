@@ -27,6 +27,7 @@ function doPost(e) {
       if (data.action === 'summary') return reply_({ ok: true, data: finSummary_() });
       if (data.action === 'categorize') return reply_(finCategorize_(data));
       if (data.action === 'approve') return reply_(finApprove_(data));
+      if (data.action === 'add_category') return reply_(finAddCategory_(data));
       return reply_({ ok: false, error: 'unknown action' });
     }
     const sms = extractSms_(data.body);
@@ -43,7 +44,7 @@ function doPost(e) {
     // One SMS can hold two movements (purchase + Alinma round-up, transfer + fee)
     const list = ((row && Array.isArray(row.rows)) ? row.rows.filter(r => r && !r.skip) : [row]).map(applyRule_);
     if (!list.length) return reply_({ ok: true, skipped: 'AI: nothing to save' });
-    list.forEach((r, i) => writeRow_(r, i === 0 ? sms : '(same SMS as row above)', sender));
+    list.forEach((r) => writeRow_(r, sms, sender)); // every row keeps the SMS text
     return reply_({ ok: true, saved: list });
   } catch (err) {
     return reply_({ ok: false, error: String(err) });
@@ -274,6 +275,32 @@ function finApprove_(d) {
   if (!String(cur[2]) || String(cur[3]) === 'Unknown') return { ok: false, error: 'set its category first' };
   sh.getRange(row, 13).setValue('Approved');
   return { ok: true, row: row };
+}
+
+// Adds ONE spending category in the first empty row of Settings → CATEGORIES (all tabs read it from there),
+// and optionally its plan for the current month in Forecast. Never touches existing rows.
+function finAddCategory_(d) {
+  const ss = SpreadsheetApp.getActive();
+  const name = String(d.name || '').trim().slice(0, 40);
+  const cls = ['Need', 'Want', 'Growth'].indexOf(String(d.cls)) === -1 ? 'Want' : String(d.cls);
+  if (!name || /[|{}]/.test(name)) return { ok: false, error: 'bad name' };
+  const rng = ss.getRangeByName('CATEGORY_TABLE');
+  const vals = rng.getValues();
+  if (vals.some(r => norm_(r[0]) === norm_(name))) return { ok: false, error: 'category exists' };
+  let i = -1;
+  for (let k = 1; k < vals.length; k++) if (!String(vals[k][0]).trim()) { i = k; break; }
+  if (i === -1) return { ok: false, error: 'category table is full' };
+  rng.getSheet().getRange(rng.getRow() + i, rng.getColumn(), 1, 3).setValues([[name, cls, 'Added from the Next app']]);
+  SpreadsheetApp.flush();
+  const plan = Number(d.plan) || 0;
+  if (plan > 0) {
+    const fc = ss.getSheetByName('Forecast');
+    const head = fc.getRange(5, 1, 1, fc.getLastColumn()).getValues()[0].map(String);
+    const col = head.indexOf(name, 8);
+    const now = new Date();
+    if (col !== -1 && Number(ss.getRangeByName('REPORT_YEAR').getValue()) === now.getFullYear()) fc.getRange(5 + Number(Utilities.formatDate(now, tz_(), 'M')), col + 1).setValue(plan);
+  }
+  return { ok: true, name: name, cls: cls };
 }
 
 // Run once from the editor to test the dashboard read

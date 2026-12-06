@@ -220,12 +220,26 @@
   .tasks .fin-pick { display: grid; gap: 8px; margin-top: 8px; }
   .tasks .fin-rem { font-size: 12px; color: var(--muted); }
   .tasks .fin-row .meta-sm, .tasks .fin-unk .meta-sm, .tasks .upd .meta-sm, .tasks > div > .meta-sm { font-size: 12px; color: var(--muted); }
-  .tasks .bellbtn { flex: none; padding: 3px 9px; font-size: 13px; line-height: 1.2; }
-  .tasks .bell-list li { cursor: pointer; padding: 8px 2px; }
   .tasks .fin-sub { margin-inline-start: 12px; border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
   .tasks .fin-row { cursor: pointer; }
   .tasks .fin-unk .chips { margin-top: 4px; }
   .tasks .grp.fin-title { font-size: 15px; font-weight: 700; color: inherit; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tasks .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 10px 0 8px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .tasks .segb { padding: 10px 6px; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: transparent; border: 0; }
+  .tasks .segb.on { color: #fff; background: linear-gradient(135deg, var(--pink), var(--indigo)); }
+  .tasks .fin-new { display: grid; gap: 8px; }
+  .tasks .fin-new input, .tasks .fin-new select, .tasks .fin-setup select { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 14px; }
+  .tasks .fin-new[hidden] { display: none; }
+  .head-btns { display: flex; align-items: center; gap: 8px; }
+  .bellbtn { width: auto; min-width: 40px; padding: 0 10px; font-size: 15px; white-space: nowrap; }
+  .bellbtn.on { border-color: var(--warn); color: var(--warn); }
+  .bellbtn[hidden] { display: none; }
+  .alerts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  #alertsBody { max-height: 70vh; overflow-y: auto; }
+  #alertsBody .grp { font-size: 12px; color: var(--muted); margin: 14px 0 4px; }
+  #alertsBody ul { list-style: none; margin: 0; padding: 0; }
+  #alertsBody li { padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; cursor: pointer; line-height: 1.6; }
+  #alertsBody .appr { color: var(--muted); font-size: 13px; padding: 10px 0; }
   .tasks li.fin-alert { color: var(--warn); font-size: 13px; }
   .tasks .appr { font-size: 12px; color: var(--muted); padding: 8px 0 10px; }
   .tasks .tabs { display: flex; gap: 6px; padding: 10px 0 2px; position: sticky; top: 0; background: var(--card); z-index: 1; }
@@ -284,7 +298,8 @@
 <div class="app">
   <header>
     <div class="brand"><span class="mark">N</span>نيكست</div>
-    <button class="icon-btn" id="settingsBtn" aria-label="الإعدادات">⚙︎</button>
+    <div class="head-btns"><button class="icon-btn bellbtn" id="bellBtn" aria-label="التنبيهات" hidden>🔔</button>
+<button class="icon-btn" id="settingsBtn" aria-label="الإعدادات">⚙︎</button></div>
   </header>
   <div class="status"><span class="dot" id="dot"></span><span id="statusText">جاهز</span></div>
 
@@ -302,7 +317,7 @@
   </div>
 
   <section class="tasks" id="tasksPanel" hidden>
-    <div class="headrow"><button class="head" type="button" id="tasksHead" aria-expanded="false" aria-controls="tasksBody"><span id="tasksTitle">لوحتي</span><span class="hint-sm"><span id="tasksHint">اضغط للفتح</span> <span class="chev">▾</span></span></button><button class="pill sm bellbtn" type="button" id="bellBtn" aria-label="التنبيهات">🔔 0</button><button class="pill sm eyebtn" type="button" id="eyeBtn" aria-label="وضع العرض: إظهار أو إخفاء" aria-pressed="false">👁</button></div>
+    <div class="headrow"><button class="head" type="button" id="tasksHead" aria-expanded="false" aria-controls="tasksBody"><span id="tasksTitle">لوحتي</span><span class="hint-sm"><span id="tasksHint">اضغط للفتح</span> <span class="chev">▾</span></span></button><button class="pill sm eyebtn" type="button" id="eyeBtn" aria-label="وضع العرض: إظهار أو إخفاء" aria-pressed="false">👁</button></div>
     <div id="tasksBody"></div>
   </section>
 
@@ -321,6 +336,11 @@
   <div class="check" id="lockError"></div>
   <button class="link" id="lockReset">لا يعمل؟ امسح المفاتيح وأدخلها من جديد</button>
 </div>
+
+<dialog id="alertsDlg">
+  <div class="alerts-head"><h2 id="alertsTitle">التنبيهات</h2><button class="pill" type="button" id="alertsClose">إغلاق</button></div>
+  <div id="alertsBody"></div>
+</dialog>
 
 <dialog id="settings">
   <form method="dialog" id="settingsForm">
@@ -374,6 +394,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=20261206b"></script>
+<script type="module" src="app.js?v=20261206c"></script>
 </body>
 </html>

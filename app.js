@@ -1789,7 +1789,7 @@ function renderGoals(body, empty) {
 // يقرأ من سكربت الشيت نفسه (Apps Script) برابطه وسرّه المحفوظين في هذا الجهاز فقط: action=summary للقراءة،
 // وaction=categorize / approve لصف واحد (يتحقق السكربت أن الصف لم يتغير). لا يمر شيء عبر الماك ولا GitHub.
 // آخر لقطة تُحفظ في الجهاز فيفتح التبويب بها فوراً ثم يتحدث. المبالغ مخفية حتى زر العين (moneyShown)؛ النسب تظهر دائماً.
-const fin = { data: null, at: 0, loading: false, err: '', open: 0, cat: '' };
+const fin = { data: null, at: 0, loading: false, err: '', open: 0, cat: '', adding: false };
 const FIN_AR = { 'Housing': 'السكن', 'Home & Groceries': 'البيت والبقالة', 'Utilities & Telecom': 'الفواتير والجوال', 'Transport & Car': 'المواصلات والسيارة', 'Kids & School': 'الأطفال والمدارس', 'Medical': 'الصحة', 'Family Support': 'دعم الأهل', 'Government & IDs': 'رسوم حكومية', 'Domestic Help': 'عمالة منزلية', 'Eating Out & Leisure': 'الأكل والترفيه', 'Travel': 'السفر', 'Personal Shopping': 'مشتريات شخصية', 'Sport & Wellness': 'الرياضة', 'Subscriptions': 'الاشتراكات', 'Learning & Tools': 'التعلّم والأدوات', 'Charity & Zakat': 'الصدقة والزكاة', 'Business Costs': 'تكاليف العمل', 'Others': 'أخرى', 'Unknown': 'غير معروف' };
 const FIN_TYPES_AR = { 'Transfer': 'تحويل بين حساباتي (ليس مصروفاً)', 'Income': 'دخل', 'To Engine': 'إلى الاستثمار', 'From Engine': 'من الاستثمار', 'Loan Payment': 'سداد قسط', 'Loan In': 'قرض مستلم', 'Lending Out': 'سلفة لشخص', 'Lending Back': 'سلفة رجعت', 'Sell Asset': 'بيع أصل' };
 const finAr = (c) => FIN_AR[c] || c;
@@ -1847,14 +1847,22 @@ function finTxCard(x, d) {
   card.append(head, meta);
   if (fin.open === x.row) {
     card.append(uiEl('div', 'meta-sm', [x.account, x.to_account && '← ' + x.to_account, x.note].filter(Boolean).join(' · ')));
-    if (x.sms) card.append(uiEl('div', 'fin-sms', x.sms));
+    let sms = x.sms;
+    if (/^\(same SMS/.test(sms || '')) { const prev = finTx(d).find((y) => y.row === x.row - 1); sms = prev ? prev.sms : ''; } // صفوف قديمة قبل إصلاح السكربت
+    if (sms) card.append(uiEl('div', 'fin-sms', sms));
     const sel = uiEl('select');
     sel.append(new Option('اختر البند…', ''));
     const g1 = document.createElement('optgroup'); g1.label = 'مصروف';
     for (const c of d.categories) if (c.name !== 'Unknown') g1.append(new Option(finAr(c.name), 'Expense|' + c.name));
     const g2 = document.createElement('optgroup'); g2.label = 'ليس مصروفاً';
     for (const t of d.types) if (FIN_TYPES_AR[t]) g2.append(new Option(FIN_TYPES_AR[t], t + '|'));
-    sel.append(g1, g2);
+    sel.append(g1, g2, new Option('＋ بند جديد…', '__new'));
+    const nw = uiEl('div', 'fin-new'); nw.hidden = true;
+    const nName = uiEl('input'); nName.type = 'text'; nName.placeholder = 'اسم البند الجديد'; nName.maxLength = 40;
+    const nCls = uiEl('select'); for (const [v, t] of [['Need', 'ضروري'], ['Want', 'رغبة'], ['Growth', 'نمو']]) nCls.append(new Option(t, v));
+    const nPlan = uiEl('input'); nPlan.type = 'number'; nPlan.inputMode = 'decimal'; nPlan.placeholder = 'ميزانيته هذا الشهر (اختياري)';
+    nw.append(nName, nCls, nPlan);
+    sel.addEventListener('change', () => { nw.hidden = sel.value !== '__new'; });
     if (!isUnk) sel.value = x.type === 'Expense' || x.type === 'Refund' ? 'Expense|' + x.category : x.type + '|';
     const lab = uiEl('label', 'fin-rem'); const cb = uiEl('input'); cb.type = 'checkbox'; cb.checked = isUnk && !!x.counterparty; lab.append(cb, uiEl('span', '', ' تذكّر هذه الجهة دائماً'));
     const btns = uiEl('div', 'choice');
@@ -1863,11 +1871,24 @@ function finTxCard(x, d) {
       try { await finCall({ row: x.row, amount: x.amount, counterparty: x.counterparty, ...payload }); fin.open = 0; await finLoad(true); } catch (e) { btn.disabled = false; btn.textContent = t; err.textContent = 'تعذّر: ' + (e?.message || e); }
     };
     const save = uiEl('button', 'pill sm go', 'حفظ البند'); save.type = 'button';
-    save.addEventListener('click', (ev) => { ev.preventDefault(); if (!sel.value) return; const [type, category] = sel.value.split('|'); send(save, { action: 'categorize', type, category, remember: cb.checked }); });
+    save.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      if (!sel.value) return;
+      if (sel.value === '__new') { // ينشئ البند في Settings (وميزانيته في Forecast) ثم يعيّنه للحركة
+        const name = nName.value.trim();
+        if (!name) { err.textContent = 'اكتب اسم البند.'; return; }
+        save.disabled = true; save.textContent = '…';
+        try { await finCall({ action: 'add_category', name, cls: nCls.value, plan: Number(nPlan.value) || 0 }); } catch (e) { save.disabled = false; save.textContent = 'حفظ البند'; err.textContent = 'تعذّر: ' + (e?.message || e); return; }
+        save.disabled = false; save.textContent = 'حفظ البند';
+        return send(save, { action: 'categorize', type: 'Expense', category: name, remember: cb.checked });
+      }
+      const [type, category] = sel.value.split('|');
+      send(save, { action: 'categorize', type, category, remember: cb.checked });
+    });
     btns.append(save);
     if (!isUnk && x.status === 'Review') { const ok = uiEl('button', 'pill sm', 'اعتمد كما هو ✓'); ok.type = 'button'; ok.addEventListener('click', (ev) => { ev.preventDefault(); send(ok, { action: 'approve' }); }); btns.append(ok); }
     const err = uiEl('div', 'meta-sm');
-    const box = uiEl('div', 'fin-pick'); box.append(sel, lab, btns, err);
+    const box = uiEl('div', 'fin-pick'); box.append(sel, nw, lab, btns, err);
     box.addEventListener('click', (ev) => ev.stopPropagation());
     card.append(box);
   }
@@ -1912,7 +1933,27 @@ function renderFinance(body, empty) {
   if (!rv.length) empty('لا حركات تنتظر المراجعة.');
   for (const x of rv) body.append(finTxCard(x, d));
   // الميزانيات (الضغط على البند يعرض حركاته هذا الشهر)
-  body.append(uiEl('div', 'grp', `الميزانيات · ${cats.length} · اضغط البند لحركاته`));
+  const bh = uiEl('div', 'upd');
+  const addB = uiEl('button', 'pill sm', fin.adding ? '✕' : '＋ بند'); addB.type = 'button';
+  addB.addEventListener('click', (ev) => { ev.preventDefault(); fin.adding = !fin.adding; renderTasks(); });
+  bh.append(uiEl('span', 'meta-sm', `الميزانيات · ${cats.length} · اضغط البند لحركاته`), addB);
+  body.append(bh);
+  if (fin.adding) {
+    const f = uiEl('div', 'fin-setup');
+    const nName = uiEl('input'); nName.type = 'text'; nName.placeholder = 'اسم البند الجديد'; nName.maxLength = 40;
+    const nCls = uiEl('select'); for (const [v, t] of [['Need', 'ضروري'], ['Want', 'رغبة'], ['Growth', 'نمو']]) nCls.append(new Option(t, v));
+    const nPlan = uiEl('input'); nPlan.type = 'number'; nPlan.inputMode = 'decimal'; nPlan.placeholder = 'ميزانيته هذا الشهر (اختياري)';
+    const ok = uiEl('button', 'pill sm go', 'أضف البند'); ok.type = 'button';
+    const msg = uiEl('div', 'meta-sm');
+    ok.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      const name = nName.value.trim();
+      if (!name) { msg.textContent = 'اكتب اسم البند.'; return; }
+      ok.disabled = true; ok.textContent = '…';
+      try { await finCall({ action: 'add_category', name, cls: nCls.value, plan: Number(nPlan.value) || 0 }); fin.adding = false; await finLoad(true); } catch (e) { ok.disabled = false; ok.textContent = 'أضف البند'; msg.textContent = 'تعذّر: ' + (e?.message || e); }
+    });
+    f.append(nName, nCls, nPlan, ok, msg); body.append(f);
+  }
   const frac = d.day / d.daysInMonth;
   const month = finTx(d).filter((x) => x.date.slice(0, 7) === d.month && (x.type === 'Expense' || x.type === 'Refund'));
   for (const c of cats.sort((a, b) => (b.plan ? b.spent / b.plan : 9) - (a.plan ? a.spent / a.plan : 9))) {
@@ -2040,7 +2081,7 @@ function renderProjects(body, empty, demo) {
 function renderTasks() {
   const box = document.getElementById('tasksPanel');
   if (!box) return;
-  if (settings().tasksPanel === 'off' || lock.locked || !vault.byPath.size) { box.hidden = true; return; }
+  if (settings().tasksPanel === 'off' || lock.locked || !vault.byPath.size) { box.hidden = true; const bb = document.getElementById('bellBtn'); if (bb) bb.hidden = true; return; }
   const allItems = myTasks();
   panel.items = allItems; // للمكالمة: القائمة كاملة
   const demo = HIDE_SEARCH && !moneyShown; // demo هنا = إخفاء البحث عن فرص؛ إخفاء الأرقام يتبع moneyShown مباشرة
@@ -2068,25 +2109,20 @@ function renderTasks() {
     tabs.append(b);
   }
   body.append(tabs);
-  // جرس التنبيهات: كل ما في التطبيق مما يحتاج انتباهه (متأخر، اعتمادات، مقترحات قديمة، عادات، المالية)
+  // جرس التنبيهات (أعلى الشاشة بجانب الإعدادات): نافذة مستقلة تجمع كل ما في التطبيق مما يحتاج انتباهه، مفصّلة ومقسّمة بالمصدر.
+  // كل تنبيه: [القسم، النص، التبويب، القسم الفرعي في «حياتي»]
   try {
     const al = [];
-    const lateN = items.filter((x) => itemLate(x)).length;
-    if (lateN) al.push([`${lateN} بند متأخر`, 'today']);
-    for (const l of boardSection('اعتمادات معلّقة').split('\n').filter((l) => l.startsWith('- ') && !/:\s*0\s*$/.test(l)).map((l) => l.slice(2).trim()).filter((l) => !demo || !/^إيميلات تواصل/.test(l))) al.push(['ينتظر اعتمادك: ' + l, 'projects']);
-    let oldP = 0; for (const x of props) { const a = proposalAge(x); if (a != null && a >= PROPOSAL_OLD_DAYS) oldP++; }
-    if (oldP) al.push([`${oldP} مقترح قديم ينتظر قرارك`, 'upcoming']);
-    const gp = goalsPending(); if (gp) al.push([`${gp} عادة لم تُسجَّل`, 'goals']);
+    for (const x of items.filter((x) => itemLate(x))) al.push(['متأخر', x.split(' ← ')[0], 'today']);
+    for (const l of boardSection('اعتمادات معلّقة').split('\n').filter((l) => l.startsWith('- ') && !/:\s*0\s*$/.test(l)).map((l) => l.slice(2).trim()).filter((l) => !demo || !/^إيميلات تواصل/.test(l))) al.push(['ينتظر اعتمادك', l, 'projects']);
+    for (const x of props) { const a = proposalAge(x); if (a != null && a >= PROPOSAL_OLD_DAYS) al.push(['مقترحات قديمة', `${x.split(' ← ')[0]} · منذ ${a} يوماً`, 'upcoming']); }
+    const gp = goalsPending(); if (gp) al.push(['العادات', `${gp} عادة لم تُسجَّل لفترتها`, 'goals', 'goals']);
     const fd = finReady() ? finData() : null;
-    if (fd) for (const a of finAlerts(fd)) al.push(['المالية: ' + a[0], 'goals']);
+    if (fd) for (const a of finAlerts(fd)) al.push(['المالية', a[0], 'goals', 'money']);
+    panel.alerts = al;
     const bell = document.getElementById('bellBtn');
-    if (bell) { bell.textContent = `🔔 ${al.length}`; bell.classList.toggle('on', al.length > 0); }
-    if (panel.bell) {
-      const ul = uiEl('ul', 'bell-list');
-      for (const [t, to] of al) { const li = uiEl('li', 'fin-alert', maskItem(t)); li.addEventListener('click', () => { panel.bell = false; panel.tab = to; panel.sub = ''; store.set('tasksTab', to); renderTasks(); }); ul.append(li); }
-      if (!al.length) ul.append(uiEl('li', 'plain', 'لا تنبيهات.'));
-      body.append(uiEl('div', 'grp', `التنبيهات · ${al.length}`), ul);
-    }
+    if (bell) { bell.hidden = false; bell.textContent = al.length ? `🔔${al.length}` : '🔔'; bell.classList.toggle('on', al.length > 0); }
+    if (document.getElementById('alertsDlg')?.open) renderAlerts();
   } catch (e) { /* الجرس اختياري */ }
   const empty = (msg) => { const d = document.createElement('div'); d.className = 'appr'; d.textContent = msg; body.append(d); };
   if (tab === 'today') {
@@ -2131,10 +2167,17 @@ function renderTasks() {
   } else if (tab === 'projects') {
     try { renderProjects(body, empty, demo); } catch (e) { empty('تعذّر عرض المشاريع: ' + (e?.message || e)); }
   } else if (tab === 'goals') {
-    try { renderGoals(body, empty); } catch (e) { empty('تعذّر عرض الأهداف: ' + (e?.message || e)); }
-    // «حياتي» = الأهداف والعادات، وتحتها المالية (طلب الوليد 2026-12-06)
-    body.append(uiEl('div', 'grp fin-title', 'المالية'));
-    try { renderFinance(body, empty); } catch (e) { empty('تعذّر عرض المالية: ' + (e?.message || e)); }
+    // «حياتي»: قسمان منفصلان بمفتاح أعلى التبويب — الأهداف والعادات | المالية (طلب الوليد 2026-12-06)
+    const life = panel.life || store.get('lifeTab') || 'goals';
+    const seg = uiEl('div', 'seg');
+    for (const [k, label, n] of [['goals', 'الأهداف والعادات', goalsPending()], ['money', 'المالية', finCount()]]) {
+      const sb = uiEl('button', 'segb' + (k === life ? ' on' : ''), n ? `${label} · ${n}` : label); sb.type = 'button';
+      sb.addEventListener('click', (ev) => { ev.preventDefault(); panel.life = k; store.set('lifeTab', k); renderTasks(); });
+      seg.append(sb);
+    }
+    body.append(seg);
+    if (life === 'money') { try { renderFinance(body, empty); } catch (e) { empty('تعذّر عرض المالية: ' + (e?.message || e)); } }
+    else { try { renderGoals(body, empty); } catch (e) { empty('تعذّر عرض الأهداف: ' + (e?.message || e)); } }
 
   } else {
     if (props.length) {
@@ -3567,7 +3610,21 @@ function setTasksOpen(open) {
 setTasksOpen(store.get('tasksOpen', 'off') === 'on');
 $('tasksHead').addEventListener('click', () => setTasksOpen(!$('tasksPanel').classList.contains('open')));
 $('eyeBtn').addEventListener('click', () => { moneyShown = !moneyShown; applyDemoChrome(); renderTasks(); });
-$('bellBtn').addEventListener('click', () => { panel.bell = !panel.bell; if (panel.bell) setTasksOpen(true); renderTasks(); });
+function renderAlerts() {
+  const box = $('alertsBody'); box.replaceChildren();
+  const al = panel.alerts || [];
+  $('alertsTitle').textContent = `التنبيهات · ${al.length}`;
+  if (!al.length) box.append(uiEl('div', 'appr', 'لا تنبيهات. كل شيء في مكانه.'));
+  let last = '', ul = null;
+  for (const [sec, t, to, life] of al) {
+    if (sec !== last) { last = sec; box.append(uiEl('div', 'grp', `${sec} · ${al.filter((a) => a[0] === sec).length}`)); ul = uiEl('ul', 'bell-list'); box.append(ul); }
+    const li = uiEl('li', '', maskItem(t));
+    li.addEventListener('click', () => { $('alertsDlg').close(); panel.tab = to; panel.sub = ''; if (life) { panel.life = life; store.set('lifeTab', life); } store.set('tasksTab', to); setTasksOpen(true); renderTasks(); });
+    ul.append(li);
+  }
+}
+$('bellBtn').addEventListener('click', () => { renderAlerts(); $('alertsDlg').showModal(); });
+$('alertsClose').addEventListener('click', () => $('alertsDlg').close());
 function showChatToggle() {
   const on = settings().chat !== 'off';
   $('chatToggle').textContent = on ? 'مفعّلة — اكتب له دون اتصال' : 'مُطفأة — الكتابة أثناء المكالمة فقط';
