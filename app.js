@@ -1787,13 +1787,18 @@ function renderGoals(body, empty) {
 }
 // ---------- تبويب «المالية» (2026-12-06): متابعة نظام Enough Point ----------
 // يقرأ من سكربت الشيت نفسه (Apps Script) برابطه وسرّه المحفوظين في هذا الجهاز فقط: action=summary للقراءة،
-// وaction=categorize لتعيين بند صف واحد (يتحقق السكربت أن الصف لم يتغير). لا يمر شيء عبر الماك ولا GitHub.
-// المبالغ مخفية حتى يُضغط زر العين (moneyShown)؛ النسب تظهر دائماً.
-const fin = { data: null, at: 0, loading: false, err: '', open: 0, bell: false };
+// وaction=categorize / approve لصف واحد (يتحقق السكربت أن الصف لم يتغير). لا يمر شيء عبر الماك ولا GitHub.
+// آخر لقطة تُحفظ في الجهاز فيفتح التبويب بها فوراً ثم يتحدث. المبالغ مخفية حتى زر العين (moneyShown)؛ النسب تظهر دائماً.
+const fin = { data: null, at: 0, loading: false, err: '', open: 0, cat: '' };
 const FIN_AR = { 'Housing': 'السكن', 'Home & Groceries': 'البيت والبقالة', 'Utilities & Telecom': 'الفواتير والجوال', 'Transport & Car': 'المواصلات والسيارة', 'Kids & School': 'الأطفال والمدارس', 'Medical': 'الصحة', 'Family Support': 'دعم الأهل', 'Government & IDs': 'رسوم حكومية', 'Domestic Help': 'عمالة منزلية', 'Eating Out & Leisure': 'الأكل والترفيه', 'Travel': 'السفر', 'Personal Shopping': 'مشتريات شخصية', 'Sport & Wellness': 'الرياضة', 'Subscriptions': 'الاشتراكات', 'Learning & Tools': 'التعلّم والأدوات', 'Charity & Zakat': 'الصدقة والزكاة', 'Business Costs': 'تكاليف العمل', 'Others': 'أخرى', 'Unknown': 'غير معروف' };
 const FIN_TYPES_AR = { 'Transfer': 'تحويل بين حساباتي (ليس مصروفاً)', 'Income': 'دخل', 'To Engine': 'إلى الاستثمار', 'From Engine': 'من الاستثمار', 'Loan Payment': 'سداد قسط', 'Loan In': 'قرض مستلم', 'Lending Out': 'سلفة لشخص', 'Lending Back': 'سلفة رجعت', 'Sell Asset': 'بيع أصل' };
 const finAr = (c) => FIN_AR[c] || c;
 const finNum = (n) => (moneyShown ? Math.round(n).toLocaleString('en-US') : '•••');
+const finReady = () => !!(store.get('fin.url') && store.get('fin.secret'));
+function finData() {
+  if (!fin.data) { try { const c = JSON.parse(store.get('fin.cache') || 'null'); if (c && c.data) { fin.data = c.data; fin.at = 0; } } catch { /* لا لقطة */ } }
+  return fin.data;
+}
 async function finCall(payload) {
   const url = store.get('fin.url'), secret = store.get('fin.secret');
   if (!url || !secret) throw new Error('لم يُضبط رابط السكربت والسر');
@@ -1803,30 +1808,74 @@ async function finCall(payload) {
   return j;
 }
 async function finLoad(force) {
-  if (fin.loading || (!force && fin.data && Date.now() - fin.at < 60000)) return;
-  if (!store.get('fin.url') || !store.get('fin.secret')) return;
+  if (fin.loading || (!force && fin.at && Date.now() - fin.at < 60000)) return;
+  if (!finReady()) return;
   fin.loading = true; fin.err = '';
-  try { fin.data = (await finCall({ action: 'summary' })).data; fin.at = Date.now(); } catch (e) { fin.err = e?.message || String(e); }
+  try { fin.data = (await finCall({ action: 'summary' })).data; fin.at = Date.now(); store.set('fin.cache', JSON.stringify({ data: fin.data })); } catch (e) { fin.err = e?.message || String(e); fin.at = Date.now() - 45000; }
   fin.loading = false;
-  if (panel.tab === 'money') renderTasks();
+  renderTasks();
 }
-function finAlerts(d) {
+const finTx = (d) => d.tx || d.unknown || [];
+const finReview = (d) => finTx(d).filter((x) => x.status === 'Review' || x.category === 'Unknown' || !x.type);
+function finAlerts(d) { // [نص، يحتاج فعلاً منه؟]
   const out = [];
   const frac = d.day / d.daysInMonth;
+  const rv = finReview(d), unk = rv.filter((x) => x.category === 'Unknown' || !x.type).length;
+  if (unk) out.push([`${unk} حركة بلا بند — عيّن بندها`, true]);
+  if (rv.length - unk) out.push([`${rv.length - unk} حركة تنتظر مراجعتك`, true]);
   for (const c of d.categories) {
     if (c.name === 'Unknown') continue;
-    if (c.plan > 0 && c.spent > c.plan) out.push(`تجاوزت ميزانية «${finAr(c.name)}» (${Math.round((c.spent / c.plan) * 100)}%)`);
-    else if (c.plan > 0 && c.spent >= c.plan * 0.8) out.push(`«${finAr(c.name)}» وصلت ${Math.round((c.spent / c.plan) * 100)}% من ميزانيتها`);
-    else if (c.plan > 0 && c.spent > c.plan * frac * 1.1 && c.spent >= c.plan * 0.3) out.push(`«${finAr(c.name)}» تُصرف أسرع من خطتها`);
-    else if (!c.plan && c.spent > 0) out.push(`صرف بلا ميزانية في «${finAr(c.name)}»`);
+    if (c.plan > 0 && c.spent > c.plan) out.push([`تجاوزت ميزانية «${finAr(c.name)}» (${Math.round((c.spent / c.plan) * 100)}%)`, true]);
+    else if (c.plan > 0 && c.spent >= c.plan * 0.8) out.push([`«${finAr(c.name)}» وصلت ${Math.round((c.spent / c.plan) * 100)}% من ميزانيتها`, false]);
+    else if (c.plan > 0 && c.spent > c.plan * frac * 1.1 && c.spent >= c.plan * 0.3) out.push([`«${finAr(c.name)}» تُصرف أسرع من خطتها`, false]);
+    else if (!c.plan && c.spent > 0) out.push([`صرف بلا ميزانية في «${finAr(c.name)}»`, false]);
   }
-  if (d.unknown.length) out.push(`${d.unknown.length} حركة تنتظر تعيين بندها`);
-  if (d.lastEntry) { const gap = Math.round((Date.parse(riyadhNow().date) - Date.parse(d.lastEntry)) / 864e5); if (gap >= 2) out.push(`لا رسائل منذ ${gap} أيام — تأكد أن اختصار الآيفون يعمل`); }
+  if (d.lastEntry) { const gap = Math.round((Date.parse(riyadhNow().date) - Date.parse(d.lastEntry)) / 864e5); if (gap >= 2) out.push([`لا رسائل بنك منذ ${gap} أيام — تأكد أن اختصار الآيفون يعمل`, true]); }
   return out;
 }
-function finCount() { return fin.data ? fin.data.unknown.length : 0; }
+function finCount() { const d = finReady() ? finData() : null; return d ? finAlerts(d).filter((a) => a[1]).length : 0; }
+// بطاقة حركة واحدة: تُفتح بالضغط فيظهر نص الرسالة، وتغيير البند، و«اعتمد كما هو» إن كان لها بند
+function finTxCard(x, d) {
+  const isUnk = x.category === 'Unknown' || !x.type;
+  const card = uiEl('div', 'fin-unk');
+  const head = uiEl('div', 'fin-h');
+  head.append(uiEl('span', 'fin-n', x.counterparty || '(بلا جهة)'), uiEl('span', 'fin-p', finNum(Math.abs(x.amount))));
+  const now = isUnk ? 'بلا بند' : x.type === 'Expense' || x.type === 'Refund' ? finAr(x.category) : (FIN_TYPES_AR[x.type] || x.type).split(' (')[0];
+  const meta = uiEl('div', 'chips');
+  meta.append(uiEl('span', 'chip' + (isUnk ? ' warn' : ''), now), uiEl('span', 'chip', x.date.slice(5)));
+  if (x.status === 'Review' && !isUnk) meta.append(uiEl('span', 'chip warn', 'للمراجعة'));
+  card.append(head, meta);
+  if (fin.open === x.row) {
+    card.append(uiEl('div', 'meta-sm', [x.account, x.to_account && '← ' + x.to_account, x.note].filter(Boolean).join(' · ')));
+    if (x.sms) card.append(uiEl('div', 'fin-sms', x.sms));
+    const sel = uiEl('select');
+    sel.append(new Option('اختر البند…', ''));
+    const g1 = document.createElement('optgroup'); g1.label = 'مصروف';
+    for (const c of d.categories) if (c.name !== 'Unknown') g1.append(new Option(finAr(c.name), 'Expense|' + c.name));
+    const g2 = document.createElement('optgroup'); g2.label = 'ليس مصروفاً';
+    for (const t of d.types) if (FIN_TYPES_AR[t]) g2.append(new Option(FIN_TYPES_AR[t], t + '|'));
+    sel.append(g1, g2);
+    if (!isUnk) sel.value = x.type === 'Expense' || x.type === 'Refund' ? 'Expense|' + x.category : x.type + '|';
+    const lab = uiEl('label', 'fin-rem'); const cb = uiEl('input'); cb.type = 'checkbox'; cb.checked = isUnk && !!x.counterparty; lab.append(cb, uiEl('span', '', ' تذكّر هذه الجهة دائماً'));
+    const btns = uiEl('div', 'choice');
+    const send = async (btn, payload) => {
+      btn.disabled = true; const t = btn.textContent; btn.textContent = '…';
+      try { await finCall({ row: x.row, amount: x.amount, counterparty: x.counterparty, ...payload }); fin.open = 0; await finLoad(true); } catch (e) { btn.disabled = false; btn.textContent = t; err.textContent = 'تعذّر: ' + (e?.message || e); }
+    };
+    const save = uiEl('button', 'pill sm go', 'حفظ البند'); save.type = 'button';
+    save.addEventListener('click', (ev) => { ev.preventDefault(); if (!sel.value) return; const [type, category] = sel.value.split('|'); send(save, { action: 'categorize', type, category, remember: cb.checked }); });
+    btns.append(save);
+    if (!isUnk && x.status === 'Review') { const ok = uiEl('button', 'pill sm', 'اعتمد كما هو ✓'); ok.type = 'button'; ok.addEventListener('click', (ev) => { ev.preventDefault(); send(ok, { action: 'approve' }); }); btns.append(ok); }
+    const err = uiEl('div', 'meta-sm');
+    const box = uiEl('div', 'fin-pick'); box.append(sel, lab, btns, err);
+    box.addEventListener('click', (ev) => ev.stopPropagation());
+    card.append(box);
+  }
+  card.addEventListener('click', () => { fin.open = fin.open === x.row ? 0 : x.row; renderTasks(); });
+  return card;
+}
 function renderFinance(body, empty) {
-  if (!store.get('fin.url') || !store.get('fin.secret')) {
+  if (!finReady()) {
     body.append(uiEl('div', 'grp', 'ربط الشيت (مرة واحدة، يُحفظ في هذا الجهاز فقط)'));
     const f = uiEl('div', 'fin-setup');
     const u = uiEl('input'); u.type = 'url'; u.placeholder = 'رابط Web app (ينتهي بـ /exec)'; u.autocomplete = 'off';
@@ -1836,82 +1885,62 @@ function renderFinance(body, empty) {
     f.append(u, s, b); body.append(f);
     return;
   }
+  const d = finData();
   finLoad(false);
-  const d = fin.data;
   const top = uiEl('div', 'upd');
-  top.append(uiEl('span', 'meta-sm', d ? `${d.month} · آخر تحديث ${d.generated.slice(11)}` : fin.loading ? 'يحمّل…' : ''));
-  const alerts = d ? finAlerts(d) : [];
-  const bell = uiEl('button', 'pill sm' + (alerts.length ? ' on' : ''), `🔔 ${alerts.length}`); bell.type = 'button';
-  bell.addEventListener('click', (ev) => { ev.preventDefault(); fin.bell = !fin.bell; renderTasks(); });
+  top.append(uiEl('span', 'meta-sm', d ? `${d.month} · آخر تحديث ${d.generated.slice(5)}` : ''));
   const re = uiEl('button', 'pill sm', fin.loading ? '…' : '↻'); re.type = 'button';
   re.addEventListener('click', (ev) => { ev.preventDefault(); finLoad(true); renderTasks(); });
-  top.append(bell, re); body.append(top);
-  if (fin.err) empty('تعذّر التحديث: ' + fin.err);
+  top.append(re); body.append(top);
+  if (fin.err) empty('تعذّر التحديث (تُعرض آخر لقطة): ' + fin.err);
   if (!d) { if (!fin.err) empty('يحمّل بيانات الشيت…'); return; }
-  if (fin.bell) { const ul = uiEl('ul'); for (const a of alerts) ul.append(uiEl('li', 'plain fin-alert', a)); if (!alerts.length) ul.append(uiEl('li', 'plain', 'لا تنبيهات.')); body.append(ul); }
+  // عليك الآن
+  const alerts = finAlerts(d), todo = alerts.filter((a) => a[1]);
+  body.append(uiEl('div', 'grp', `عليك الآن · ${todo.length}`));
+  if (todo.length) { const ul = uiEl('ul'); for (const a of todo) ul.append(uiEl('li', 'plain fin-alert', a[0])); body.append(ul); } else empty('لا شيء. كل الحركات معتمدة والميزانيات ضمن حدودها.');
   // مربعات الشهر
   const cats = d.categories.filter((c) => c.plan > 0 || c.spent > 0);
   const spent = d.categories.reduce((a, c) => a + c.spent, 0), plan = d.categories.reduce((a, c) => a + c.plan, 0);
   const saved = d.income - spent - d.loan;
   const rate = d.income > 0 ? Math.round((saved / d.income) * 100) : null;
   body.append(statTiles([[finNum(d.income), 'الدخل'], [finNum(spent), 'المصروف'], [finNum(saved), 'المدّخر'], [rate == null ? '—' : rate + '%', `الادخار (الهدف ${Math.round(d.savingsTarget * 100)}%)`]]));
-  // كم بقي لي اليوم
   const daysLeft = d.daysInMonth - d.day + 1, left = plan - spent;
   if (plan > 0) { const c = uiEl('div', 'fin-day'); c.append(uiEl('b', '', left > 0 ? finNum(left / daysLeft) : '0'), uiEl('span', '', left > 0 ? ` باقٍ لك يومياً · ${finNum(left)} لـ ${daysLeft} يوماً` : ` تجاوزت ميزانية الشهر بـ ${finNum(-left)}`)); body.append(c); }
-  // الميزانيات
-  body.append(uiEl('div', 'grp', `الميزانيات · ${cats.length}`));
+  // للمراجعة
+  const rv = finReview(d).slice().reverse();
+  body.append(uiEl('div', 'grp', `تنتظر مراجعتك · ${rv.length}`));
+  if (!rv.length) empty('لا حركات تنتظر المراجعة.');
+  for (const x of rv) body.append(finTxCard(x, d));
+  // الميزانيات (الضغط على البند يعرض حركاته هذا الشهر)
+  body.append(uiEl('div', 'grp', `الميزانيات · ${cats.length} · اضغط البند لحركاته`));
   const frac = d.day / d.daysInMonth;
+  const month = finTx(d).filter((x) => x.date.slice(0, 7) === d.month && (x.type === 'Expense' || x.type === 'Refund'));
   for (const c of cats.sort((a, b) => (b.plan ? b.spent / b.plan : 9) - (a.plan ? a.spent / a.plan : 9))) {
     const pct = c.plan > 0 ? Math.round((c.spent / c.plan) * 100) : null;
     const state = c.plan <= 0 ? 'none' : c.spent > c.plan ? 'over' : c.spent > c.plan * frac * 1.1 && pct >= 30 ? 'watch' : 'ok';
     const row = uiEl('div', 'fin-row ' + state);
     const h = uiEl('div', 'fin-h');
-    h.append(uiEl('span', 'fin-n', finAr(c.name)), uiEl('span', 'fin-p', pct == null ? 'بلا ميزانية' : pct + '%'));
+    h.append(uiEl('span', 'fin-n', finAr(c.name) + (fin.cat === c.name ? ' ▴' : ' ▾')), uiEl('span', 'fin-p', pct == null ? 'بلا ميزانية' : pct + '%'));
     const bar = uiEl('div', 'fin-bar'), fill = uiEl('div', 'fin-fill'); fill.style.width = Math.max(2, Math.min(100, pct == null ? 100 : pct)) + '%'; bar.append(fill);
     row.append(h, bar, uiEl('div', 'meta-sm', c.plan > 0 ? `صُرف ${finNum(c.spent)} من ${finNum(c.plan)} · ${c.spent > c.plan ? 'تجاوز ' + finNum(c.spent - c.plan) : 'باقٍ ' + finNum(c.plan - c.spent)}` : `صُرف ${finNum(c.spent)}`));
+    row.addEventListener('click', () => { fin.cat = fin.cat === c.name ? '' : c.name; renderTasks(); });
     body.append(row);
+    if (fin.cat === c.name) {
+      const list = month.filter((x) => x.category === c.name).reverse();
+      const wrap = uiEl('div', 'fin-sub');
+      if (!list.length) wrap.append(uiEl('div', 'meta-sm', 'لا حركات مسجّلة لهذا البند هذا الشهر.'));
+      for (const x of list) wrap.append(finTxCard(x, d));
+      body.append(wrap);
+    }
   }
   if (!cats.length) empty('لا ميزانيات ولا مصروفات هذا الشهر بعد.');
-  if (d.loanPlan || d.loan) body.append(uiEl('div', 'meta-sm', `الأقساط: ${finNum(d.loan)} من ${finNum(d.loanPlan)}`));
-  // Unknown
-  body.append(uiEl('div', 'grp', `تنتظر تعيين بندها · ${d.unknown.length}`));
-  if (!d.unknown.length) empty('لا حركات غير معروفة.');
-  for (const x of d.unknown.slice().reverse()) {
-    const card = uiEl('div', 'fin-unk');
-    const head = uiEl('div', 'fin-h');
-    head.append(uiEl('span', 'fin-n', x.counterparty || '(بلا جهة)'), uiEl('span', 'fin-p', finNum(Math.abs(x.amount))));
-    card.append(head, uiEl('div', 'meta-sm', [x.date, x.account, x.note].filter(Boolean).join(' · ')));
-    if (fin.open === x.row) {
-      if (x.sms) card.append(uiEl('div', 'fin-sms', x.sms));
-      const sel = uiEl('select');
-      sel.append(new Option('اختر البند…', ''));
-      const g1 = document.createElement('optgroup'); g1.label = 'مصروف';
-      for (const c of d.categories) if (c.name !== 'Unknown') g1.append(new Option(finAr(c.name), 'Expense|' + c.name));
-      const g2 = document.createElement('optgroup'); g2.label = 'ليس مصروفاً';
-      for (const t of d.types) if (FIN_TYPES_AR[t]) g2.append(new Option(FIN_TYPES_AR[t], t + '|'));
-      sel.append(g1, g2);
-      const lab = uiEl('label', 'fin-rem'); const cb = uiEl('input'); cb.type = 'checkbox'; cb.checked = !!x.counterparty; lab.append(cb, uiEl('span', '', ' تذكّر هذه الجهة دائماً'));
-      const ok = uiEl('button', 'pill sm go', 'حفظ'); ok.type = 'button';
-      ok.addEventListener('click', async (ev) => {
-        ev.preventDefault(); ev.stopPropagation();
-        if (!sel.value) return;
-        const [type, category] = sel.value.split('|');
-        ok.disabled = true; ok.textContent = '…';
-        try { await finCall({ action: 'categorize', row: x.row, amount: x.amount, counterparty: x.counterparty, type, category, remember: cb.checked }); fin.open = 0; await finLoad(true); renderTasks(); } catch (e) { ok.disabled = false; ok.textContent = 'تعذّر: ' + (e?.message || e); }
-      });
-      const box = uiEl('div', 'fin-pick'); box.append(sel, lab, ok);
-      box.addEventListener('click', (ev) => ev.stopPropagation());
-      card.append(box);
-    }
-    card.addEventListener('click', () => { fin.open = fin.open === x.row ? 0 : x.row; renderTasks(); });
-    body.append(card);
-  }
+  if (d.loanPlan || d.loan) body.append(uiEl('div', 'appr', `الأقساط: ${finNum(d.loan)} من ${finNum(d.loanPlan)}`));
   // صحة البيانات والطوارئ
   body.append(uiEl('div', 'grp', 'صحة البيانات'));
   const shield = d.accounts.filter((a) => a.role === 'Safety Cash').reduce((a, c) => a + c.balance, 0);
   const engine = d.accounts.filter((a) => /^Engine/.test(a.role)).reduce((a, c) => a + c.balance, 0);
-  const chips = uiEl('div', 'chips');
-  chips.append(uiEl('span', 'chip' + (d.review ? ' warn' : ' ok'), `للمراجعة: ${d.review}`), uiEl('span', 'chip', `آخر حركة: ${d.lastEntry || '—'}`), uiEl('span', 'chip', `الطوارئ: ${finNum(shield)} من ${finNum(d.shieldTarget)}${d.shieldTarget > 0 ? ' (' + Math.round((shield / d.shieldTarget) * 100) + '%)' : ''}`), uiEl('span', 'chip', `المحرك: ${finNum(engine)}`));
+  const chips = uiEl('div', 'chips foot');
+  chips.append(uiEl('span', 'chip', `آخر حركة: ${d.lastEntry || '—'}`), uiEl('span', 'chip', `الطوارئ: ${finNum(shield)} من ${finNum(d.shieldTarget)}${d.shieldTarget > 0 ? ' (' + Math.round((shield / d.shieldTarget) * 100) + '%)' : ''}`), uiEl('span', 'chip', `المحرك: ${finNum(engine)}`));
   body.append(chips);
 }
 // ---------- تبويب «مشاريعي» (المرحلة 5) ----------
@@ -2024,12 +2053,13 @@ function renderTasks() {
   // التبويبان القديمان («الفرص» و«البراند») صارا لوحتين داخل «مشاريعي»
   if (panel.tab === 'opps' || panel.tab === 'brand') { panel.sub = panel.tab; panel.tab = 'projects'; }
   if (panel.tab === 'week' || panel.tab === 'props') panel.tab = 'upcoming'; // دُمجا في «القادم»
+  if (panel.tab === 'money') panel.tab = 'goals'; // المالية صارت أسفل «حياتي»
   const tab = panel.tab || 'today';
   const body = document.getElementById('tasksBody');
   body.replaceChildren();
   const tabs = document.createElement('div');
   tabs.className = 'tabs';
-  for (const [key, label, n] of [['today', 'اليوم', items.length], ['upcoming', 'القادم', week.length + props.length], ['projects', 'مشاريعي', projectsCount(demo)], ['goals', 'أهدافي', goalsPending()], ['money', 'المالية', finCount() || '']]) {
+  for (const [key, label, n] of [['today', 'اليوم', items.length], ['upcoming', 'القادم', week.length + props.length], ['projects', 'مشاريعي', projectsCount(demo)], ['goals', 'حياتي', goalsPending() + finCount()]]) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tab' + (key === tab ? ' on' : '');
@@ -2038,6 +2068,26 @@ function renderTasks() {
     tabs.append(b);
   }
   body.append(tabs);
+  // جرس التنبيهات: كل ما في التطبيق مما يحتاج انتباهه (متأخر، اعتمادات، مقترحات قديمة، عادات، المالية)
+  try {
+    const al = [];
+    const lateN = items.filter((x) => itemLate(x)).length;
+    if (lateN) al.push([`${lateN} بند متأخر`, 'today']);
+    for (const l of boardSection('اعتمادات معلّقة').split('\n').filter((l) => l.startsWith('- ') && !/:\s*0\s*$/.test(l)).map((l) => l.slice(2).trim()).filter((l) => !demo || !/^إيميلات تواصل/.test(l))) al.push(['ينتظر اعتمادك: ' + l, 'projects']);
+    let oldP = 0; for (const x of props) { const a = proposalAge(x); if (a != null && a >= PROPOSAL_OLD_DAYS) oldP++; }
+    if (oldP) al.push([`${oldP} مقترح قديم ينتظر قرارك`, 'upcoming']);
+    const gp = goalsPending(); if (gp) al.push([`${gp} عادة لم تُسجَّل`, 'goals']);
+    const fd = finReady() ? finData() : null;
+    if (fd) for (const a of finAlerts(fd)) al.push(['المالية: ' + a[0], 'goals']);
+    const bell = document.getElementById('bellBtn');
+    if (bell) { bell.textContent = `🔔 ${al.length}`; bell.classList.toggle('on', al.length > 0); }
+    if (panel.bell) {
+      const ul = uiEl('ul', 'bell-list');
+      for (const [t, to] of al) { const li = uiEl('li', 'fin-alert', maskItem(t)); li.addEventListener('click', () => { panel.bell = false; panel.tab = to; panel.sub = ''; store.set('tasksTab', to); renderTasks(); }); ul.append(li); }
+      if (!al.length) ul.append(uiEl('li', 'plain', 'لا تنبيهات.'));
+      body.append(uiEl('div', 'grp', `التنبيهات · ${al.length}`), ul);
+    }
+  } catch (e) { /* الجرس اختياري */ }
   const empty = (msg) => { const d = document.createElement('div'); d.className = 'appr'; d.textContent = msg; body.append(d); };
   if (tab === 'today') {
     const groups = [['عليك', (x) => x.startsWith('عليك')], ['متابعة', (x) => x.startsWith('متابعة ')], ['عند غيرك', () => true]];
@@ -2082,8 +2132,10 @@ function renderTasks() {
     try { renderProjects(body, empty, demo); } catch (e) { empty('تعذّر عرض المشاريع: ' + (e?.message || e)); }
   } else if (tab === 'goals') {
     try { renderGoals(body, empty); } catch (e) { empty('تعذّر عرض الأهداف: ' + (e?.message || e)); }
-  } else if (tab === 'money') {
+    // «حياتي» = الأهداف والعادات، وتحتها المالية (طلب الوليد 2026-12-06)
+    body.append(uiEl('div', 'grp fin-title', 'المالية'));
     try { renderFinance(body, empty); } catch (e) { empty('تعذّر عرض المالية: ' + (e?.message || e)); }
+
   } else {
     if (props.length) {
       let old = 0;
@@ -3515,6 +3567,7 @@ function setTasksOpen(open) {
 setTasksOpen(store.get('tasksOpen', 'off') === 'on');
 $('tasksHead').addEventListener('click', () => setTasksOpen(!$('tasksPanel').classList.contains('open')));
 $('eyeBtn').addEventListener('click', () => { moneyShown = !moneyShown; applyDemoChrome(); renderTasks(); });
+$('bellBtn').addEventListener('click', () => { panel.bell = !panel.bell; if (panel.bell) setTasksOpen(true); renderTasks(); });
 function showChatToggle() {
   const on = settings().chat !== 'off';
   $('chatToggle').textContent = on ? 'مفعّلة — اكتب له دون اتصال' : 'مُطفأة — الكتابة أثناء المكالمة فقط';

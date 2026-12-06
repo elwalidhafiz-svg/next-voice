@@ -26,6 +26,7 @@ function doPost(e) {
       if (!secret) return reply_({ ok: false, error: 'set SHORTCUT_SECRET first' });
       if (data.action === 'summary') return reply_({ ok: true, data: finSummary_() });
       if (data.action === 'categorize') return reply_(finCategorize_(data));
+      if (data.action === 'approve') return reply_(finApprove_(data));
       return reply_({ ok: false, error: 'unknown action' });
     }
     const sms = extractSms_(data.body);
@@ -211,14 +212,15 @@ function finSummary_() {
   const rows = n > 1 ? sh.getRange(2, 1, n - 1, 15).getValues() : [];
   const spent = {}; cats.forEach(c => { spent[c.name] = 0; });
   let income = 0, toEngine = 0, loan = 0, review = 0, lastEntry = '';
-  const unknown = [];
+  const tx = [];
   rows.forEach((r, i) => {
     if (!(r[0] instanceof Date)) return;
     const d = Utilities.formatDate(r[0], tz_(), 'yyyy-MM-dd');
     if (d > lastEntry) lastEntry = d;
     const type = String(r[2]), cat = String(r[3]), amt = Number(r[8]) || 0;
     if (String(r[12]) === 'Review') review++;
-    if (cat === 'Unknown' || !type) unknown.push({ row: i + 2, date: d, type: type, counterparty: String(r[5]), account: String(r[6]), amount: amt, note: String(r[13]).slice(0, 200), sms: String(r[14]).slice(0, 300) });
+    const status = String(r[12]);
+    if (d.slice(0, 7) === ym || status === 'Review' || cat === 'Unknown' || !type) tx.push({ row: i + 2, date: d, type: type, category: cat, counterparty: String(r[5]), account: String(r[6]), to_account: String(r[7]), amount: amt, status: status, note: String(r[13]).slice(0, 200), sms: String(r[14]).slice(0, 300) });
     if (d.slice(0, 7) !== ym) return;
     if (type === 'Income') income += amt;
     else if (type === 'Expense' || type === 'Refund') { if (!(cat in spent)) spent[cat] = 0; spent[cat] -= amt; }
@@ -232,7 +234,7 @@ function finSummary_() {
     month: ym, day: day, daysInMonth: daysInMonth, currency: String(ss.getRangeByName('CURRENCY').getValue() || 'SAR'),
     incomePlan: Number(planRow[1]) || 0, income: income, loanPlan: Number(planRow[6]) || 0, loan: loan, toEngine: toEngine,
     categories: cats.map(c => ({ name: c.name, cls: c.cls, plan: plan[c.name] || 0, spent: Math.round((spent[c.name] || 0) * 100) / 100 })),
-    unknown: unknown.slice(-40), review: review, lastEntry: lastEntry, accounts: acc,
+    tx: tx.slice(-400), review: review, lastEntry: lastEntry, accounts: acc,
     shieldTarget: Number(ep.getRange('C32').getValue()) || 0, savingsTarget: Number(ss.getSheetByName('Settings').getRange('B7').getValue()) || 0,
     types: ss.getRangeByName('TYPE_TABLE').getValues().map(r => String(r[0])).filter(x => x && x !== 'Type'),
     generated: Utilities.formatDate(now, tz_(), "yyyy-MM-dd HH:mm")
@@ -260,6 +262,18 @@ function finCategorize_(d) {
   sh.getRange(row, 13).setValue('Approved');
   if (d.remember && cur[5]) saveRule_(cur[5], type, cat);
   return { ok: true, row: row, type: type, category: cat };
+}
+
+// Marks ONE reviewed row Approved, only if it still matches what the app showed
+function finApprove_(d) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ENTRY_SHEET);
+  const row = Number(d.row);
+  if (!(row >= 2 && row <= sh.getLastRow())) return { ok: false, error: 'bad row' };
+  const cur = sh.getRange(row, 1, 1, 15).getValues()[0];
+  if (Math.abs((Number(cur[8]) || 0) - (Number(d.amount) || 0)) > 0.005 || norm_(cur[5]) !== norm_(d.counterparty)) return { ok: false, error: 'row changed — refresh' };
+  if (!String(cur[2]) || String(cur[3]) === 'Unknown') return { ok: false, error: 'set its category first' };
+  sh.getRange(row, 13).setValue('Approved');
+  return { ok: true, row: row };
 }
 
 // Run once from the editor to test the dashboard read
