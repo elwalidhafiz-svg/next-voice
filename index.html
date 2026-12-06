@@ -203,6 +203,24 @@
   .tasks .choice .pill:disabled { opacity: .6; }
   .tasks li.said { color: var(--muted); }
   .tasks li.said::before { content: '✓'; color: var(--ok); flex: none; }
+  .tasks .fin-setup { display: grid; gap: 8px; margin: 6px 0 12px; }
+  .tasks .fin-setup input, .tasks .fin-pick select { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 14px; }
+  .tasks .fin-day { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0 2px; font-size: 13px; color: var(--muted); }
+  .tasks .fin-day b { font-size: 20px; color: var(--ok); }
+  .tasks .fin-row, .tasks .fin-unk { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .tasks .fin-unk { cursor: pointer; }
+  .tasks .fin-h { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+  .tasks .fin-n { font-weight: 600; overflow-wrap: anywhere; }
+  .tasks .fin-p { flex: none; color: var(--muted); }
+  .tasks .fin-bar { height: 6px; border-radius: 999px; background: var(--line); margin: 6px 0 4px; overflow: hidden; }
+  .tasks .fin-fill { height: 100%; border-radius: 999px; background: var(--ok); }
+  .tasks .fin-row.watch .fin-fill { background: var(--warn); } .tasks .fin-row.watch .fin-p { color: var(--warn); }
+  .tasks .fin-row.over .fin-fill, .tasks .fin-row.none .fin-fill { background: #e5484d; } .tasks .fin-row.over .fin-p, .tasks .fin-row.none .fin-p { color: #e5484d; }
+  .tasks .fin-sms { font-size: 12px; color: var(--muted); white-space: pre-wrap; border-inline-start: 2px solid var(--line); padding-inline-start: 8px; margin: 8px 0; direction: auto; unicode-bidi: plaintext; }
+  .tasks .fin-pick { display: grid; gap: 8px; margin-top: 8px; }
+  .tasks .fin-rem { font-size: 12px; color: var(--muted); }
+  .tasks .fin-row .meta-sm, .tasks .fin-unk .meta-sm, .tasks .upd .meta-sm, .tasks > div > .meta-sm { font-size: 12px; color: var(--muted); }
+  .tasks li.fin-alert { color: var(--warn); font-size: 13px; }
   .tasks .appr { font-size: 12px; color: var(--muted); padding: 8px 0 10px; }
   .tasks .tabs { display: flex; gap: 6px; padding: 10px 0 2px; position: sticky; top: 0; background: var(--card); z-index: 1; }
   .tasks .tab { flex: 1; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 10px; padding: 6px 4px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -350,6 +368,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=20261114h"></script>
+<script type="module" src="app.js?v=20261206a"></script>
 </body>
 </html>
