@@ -10,6 +10,7 @@
  *  - Real-time SMS get the day they arrived (Alinma sometimes prints the next day).
  *  - Skips beneficiary / touch ID / quick access / "transfer is completed" messages before the AI.
  *  - Dashboard for the Next app: action 'summary' (read) and 'categorize' (one row), same secret.
+ *  - Rows are Approved on arrival; Review only for: no category, transfers to people, AI unsure.
  *  - Merchant rules (tab Merchant_Rules): a merchant you categorized once is never Unknown again.
  */
 const ENTRY_SHEET = 'Data_Entry';
@@ -129,7 +130,20 @@ function writeRow_(r, sms, sender) {
   sh.getRange(row, 1).setValue(date);
   sh.getRange(row, 3, 1, 7).setValues([[r.type || '', r.category || '', r.income_source || '', r.counterparty || '',
     r.account || '', r.to_account || '', Number(r.amount) || 0]]);
-  sh.getRange(row, 11, 1, 5).setValues([['', sender === 'Cash' ? 'Cash' : 'SMS', 'Review', r.note || '', sms]]);
+  sh.getRange(row, 11, 1, 5).setValues([['', sender === 'Cash' ? 'Cash' : 'SMS', needsReview_(r, sms) ? 'Review' : 'Approved', r.note || '', sms]]);
+}
+
+// A row waits for review only when it needs a human eye (El-Walid's rule, 2026-12-06):
+// no category, a transfer to a person, or the AI said it is unsure. Everything else is Approved on arrival.
+function needsReview_(r, sms) {
+  const type = String(r.type || ''), cat = String(r.category || ''), note = String(r.note || '');
+  if (!type || cat === 'Unknown' || /AI failed/i.test(note)) return true;
+  if (r.unsure === true || /unsure|not sure|uncertain|estimate|purpose\?|غير متأكد|تقدير/i.test(note)) return true;
+  if (/ · rule$/.test(note)) return false; // a merchant rule he saved himself
+  if (/^(Lending Out|Lending Back|Loan In)$/.test(type)) return true;
+  // money sent to a person: an outgoing transfer SMS that is not between his own accounts
+  if (type !== 'Transfer' && type !== 'To Engine' && type !== 'From Engine' && cat !== 'Others' && /(حوالة صادرة|Debit Transfer|Outgoing .*Transfer)/i.test(String(sms || ''))) return true;
+  return false;
 }
 
 function reply_(obj) {
