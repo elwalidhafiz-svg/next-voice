@@ -138,8 +138,8 @@ function writeRow_(r, sms, sender) {
 function needsReview_(r, sms) {
   const type = String(r.type || ''), cat = String(r.category || ''), note = String(r.note || '');
   if (!type || cat === 'Unknown' || /AI failed/i.test(note)) return true;
+  if (/· rule$/.test(note)) return false; // a merchant rule he saved himself
   if (r.unsure === true || /unsure|not sure|uncertain|estimate|purpose\?|غير متأكد|تقدير/i.test(note)) return true;
-  if (/ · rule$/.test(note)) return false; // a merchant rule he saved himself
   if (/^(Lending Out|Lending Back|Loan In)$/.test(type)) return true;
   // money sent to a person: an outgoing transfer SMS that is not between his own accounts
   if (type !== 'Transfer' && type !== 'To Engine' && type !== 'From Engine' && cat !== 'Others' && /(حوالة صادرة|Debit Transfer|Outgoing .*Transfer)/i.test(String(sms || ''))) return true;
