@@ -185,6 +185,17 @@ function testFailedRows() {
   });
 }
 
+// Logs how the two Tabby messages are classified (writes nothing).
+function testTabby() {
+  ['Your SAR 285.09 purchase at Noon is confirmed. Track your upcoming payments with the Tabby app: https://s.tabby.sa/jsTbaH',
+   'شراء إنترنت 72.09 SAR \nبطاقة مدى 5057*\nحساب **8000\nمن TABBY\nفي 2026-12-09 10:16\nمع ادخار 10.81 SAR في حساب *8001',
+   'ساي فاي: تمت إضافة 800.00 SAR إلى ميزانية الاشتراكات .'].forEach((sms) => {
+    let out;
+    try { out = isNotMoney_(sms) ? 'SKIPPED before AI' : JSON.stringify(classify_(sms, 'SMS')); } catch (err) { out = 'ERR ' + err; }
+    Logger.log(out);
+  });
+}
+
 // Run once to test the full path (writes one row to Data_Entry)
 function testSaveCash() {
   const note = 'Cash expense: 30 SAR — juice and bread';
