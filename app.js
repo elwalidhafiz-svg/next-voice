@@ -1790,7 +1790,7 @@ function renderGoals(body, empty) {
 // وaction=categorize / approve لصف واحد (يتحقق السكربت أن الصف لم يتغير). لا يمر شيء عبر الماك ولا GitHub.
 // آخر لقطة تُحفظ في الجهاز فيفتح التبويب بها فوراً ثم يتحدث. المبالغ مخفية حتى زر العين (moneyShown)؛ النسب تظهر دائماً.
 const fin = { data: null, at: 0, loading: false, err: '', open: 0, cat: '', adding: false };
-const FIN_AR = { 'Housing': 'السكن', 'Home & Groceries': 'البيت والبقالة', 'Utilities & Telecom': 'الفواتير والجوال', 'Transport & Car': 'المواصلات والسيارة', 'Kids & School': 'الأطفال والمدارس', 'Medical': 'الصحة', 'Family Support': 'دعم الأهل', 'Government & IDs': 'رسوم حكومية', 'Domestic Help': 'عمالة منزلية', 'Eating Out & Leisure': 'الأكل والترفيه', 'Travel': 'السفر', 'Personal Shopping': 'مشتريات شخصية', 'Sport & Wellness': 'الرياضة', 'Subscriptions': 'الاشتراكات', 'Learning & Tools': 'التعلّم والأدوات', 'Charity & Zakat': 'الصدقة والزكاة', 'Business Costs': 'تكاليف العمل', 'Others': 'أخرى', 'Unknown': 'غير معروف' };
+const FIN_AR = { 'Housing': 'السكن', 'Home & Groceries': 'البيت والبقالة', 'Utilities & Telecom': 'الفواتير والجوال', 'Transport & Car': 'المواصلات والسيارة', 'Kids & School': 'الأطفال والمدارس', 'Medical': 'الصحة', 'Family Support': 'دعم الأهل', 'Government & IDs': 'رسوم حكومية', 'Domestic Help': 'عمالة منزلية', 'Eating Out & Leisure': 'الأكل والترفيه', 'Eating Out': 'الأكل', 'Coffee': 'القهوة', 'Leisure': 'الترفيه', 'Travel': 'السفر', 'Personal Shopping': 'مشتريات شخصية', 'Sport & Wellness': 'الرياضة', 'Subscriptions': 'الاشتراكات', 'Learning & Tools': 'التعلّم والأدوات', 'Charity & Zakat': 'الصدقة والزكاة', 'Business Costs': 'تكاليف العمل', 'Others': 'أخرى', 'Unknown': 'غير معروف' };
 const FIN_TYPES_AR = { 'Transfer': 'تحويل بين حساباتي (ليس مصروفاً)', 'Income': 'دخل', 'To Engine': 'إلى الاستثمار', 'From Engine': 'من الاستثمار', 'Loan Payment': 'سداد قسط', 'Loan In': 'قرض مستلم', 'Lending Out': 'سلفة لشخص', 'Lending Back': 'سلفة رجعت', 'Sell Asset': 'بيع أصل' };
 const finAr = (c) => FIN_AR[c] || c;
 // المبالغ الصغيرة غير الصحيحة تُعرض بكسورها (0.58 لا 1)؛ ما فوق الألف يُقرَّب
@@ -1925,7 +1925,7 @@ function renderFinance(body, empty) {
   const spent = d.categories.reduce((a, c) => a + c.spent, 0), plan = d.categories.reduce((a, c) => a + c.plan, 0);
   const saved = d.income - spent - d.loan;
   const rate = d.income > 0 ? Math.round((saved / d.income) * 100) : null;
-  body.append(statTiles([[finNum(d.income), 'الدخل'], [finNum(spent), 'المصروف'], [finNum(saved), 'المدّخر'], [rate == null ? '—' : rate + '%', `الادخار (الهدف ${Math.round(d.savingsTarget * 100)}%)`]]));
+  body.append(statTiles([[finNum(d.income), 'الدخل'], [finNum(spent), 'المصروف'], [d.income > 0 ? finNum(saved) : '—', d.income > 0 ? 'المدّخر' : 'المدّخر (لا دخل مسجّل)'], [rate == null ? '—' : rate + '%', `الادخار (الهدف ${Math.round(d.savingsTarget * 100)}%)`]]));
   const daysLeft = d.daysInMonth - d.day + 1, left = plan - spent;
   if (plan > 0) { const c = uiEl('div', 'fin-day'); c.append(uiEl('b', '', left > 0 ? finNum(left / daysLeft) : '0'), uiEl('span', '', left > 0 ? ` باقٍ لك يومياً · ${finNum(left)} لـ ${daysLeft} يوماً` : ` تجاوزت ميزانية الشهر بـ ${finNum(-left)}`)); body.append(c); }
   // للمراجعة
