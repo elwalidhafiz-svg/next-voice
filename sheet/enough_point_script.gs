@@ -86,7 +86,7 @@ function classify_(sms, sender) {
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const payload = JSON.stringify({
     model: model,
-    max_tokens: 600,
+    max_tokens: 1500,
     system: buildPrompt_(ss),
     messages: [{ role: 'user', content: 'Today: ' + today + '\nSender: ' + sender + '\nSMS: ' + sms }]
   });
