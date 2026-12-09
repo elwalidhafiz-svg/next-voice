@@ -12,7 +12,8 @@
  *  - Dashboard for the Next app: action 'summary' (read) and 'categorize' (one row), same secret.
  *  - Rows are Approved on arrival; Review only for: no category, transfers to people, AI unsure.
  *  - Empty AI answer: asks again up to 3 times (2026-12-10).
- *  - Skips SiFi company-card messages and Tabby «purchase confirmed» notices (2026-12-10).
+ *  - Skips SiFi company-card messages. Tabby works like a credit card: its «purchase confirmed» SMS is the expense
+ *    (on the account Tabby · Purchases) and card payments to TABBY are transfers that pay the debt (2026-12-10).
  *  - Merchant rules (tab Merchant_Rules): a merchant you categorized once is never Unknown again.
  */
 const ENTRY_SHEET = 'Data_Entry';
@@ -75,7 +76,7 @@ function extractSms_(body) {
 }
 
 function isNotMoney_(t) {
-  const blocked = /(OTP|verification code|one[- ]time|do not share|don't share|رمز التحقق|رمز التفعيل|رمز الدخول|كلمة المرور|لا تشارك|declined|failed|insufficient|مرفوضة|مرفوض|غير كاف|رصيد غير|beneficiary|touch ID|quick access|is completed|ساي فاي|SiFi|tabby\.sa|Track your upcoming payments)/i;
+  const blocked = /(OTP|verification code|one[- ]time|do not share|don't share|رمز التحقق|رمز التفعيل|رمز الدخول|كلمة المرور|لا تشارك|declined|failed|insufficient|مرفوضة|مرفوض|غير كاف|رصيد غير|beneficiary|touch ID|quick access|is completed|ساي فاي|SiFi)/i;
   return !/\d/.test(t) || blocked.test(t);
 }
 
