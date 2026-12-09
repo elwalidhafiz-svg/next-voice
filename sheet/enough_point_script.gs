@@ -11,6 +11,7 @@
  *  - Skips beneficiary / touch ID / quick access / "transfer is completed" messages before the AI.
  *  - Dashboard for the Next app: action 'summary' (read) and 'categorize' (one row), same secret.
  *  - Rows are Approved on arrival; Review only for: no category, transfers to people, AI unsure.
+ *  - Empty AI answer: asks again up to 3 times (2026-12-10).
  *  - Merchant rules (tab Merchant_Rules): a merchant you categorized once is never Unknown again.
  */
 const ENTRY_SHEET = 'Data_Entry';
@@ -83,25 +84,39 @@ function classify_(sms, sender) {
   if (!key) throw new Error('Add ANTHROPIC_API_KEY in Script properties');
   const model = String(ss.getRangeByName('AI_MODEL').getValue() || 'claude-haiku-5-5').trim();
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    payload: JSON.stringify({
-      model: model,
-      max_tokens: 600,
-      system: buildPrompt_(ss),
-      messages: [{ role: 'user', content: 'Today: ' + today + '\nSender: ' + sender + '\nSMS: ' + sms }]
-    }),
-    muteHttpExceptions: true
+  const payload = JSON.stringify({
+    model: model,
+    max_tokens: 600,
+    system: buildPrompt_(ss),
+    messages: [{ role: 'user', content: 'Today: ' + today + '\nSender: ' + sender + '\nSMS: ' + sms }]
   });
-  const code = res.getResponseCode();
-  if (code !== 200) throw new Error('AI ' + code + ' ' + res.getContentText().slice(0, 150));
-  const parts = (JSON.parse(res.getContentText()).content || []).filter(p => p.type === 'text');
-  const text = parts.map(p => p.text).join('\n');
-  const a = text.indexOf('{'), z = text.lastIndexOf('}');
-  if (a < 0 || z <= a) throw new Error('AI answer has no JSON: ' + text.slice(0, 80));
-  return JSON.parse(text.slice(a, z + 1));
+  // The AI sometimes answers with empty text (seen 2026-12-09, three SMS in a row).
+  // Ask again up to 3 times before giving up; the error then says why it stopped.
+  let lastErr = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (attempt > 1) Utilities.sleep(1500 * attempt);
+    const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      payload: payload,
+      muteHttpExceptions: true
+    });
+    const code = res.getResponseCode();
+    if (code !== 200) {
+      lastErr = 'AI ' + code + ' ' + res.getContentText().slice(0, 150);
+      if (code === 429 || code >= 500) continue; // busy or temporary: try again
+      throw new Error(lastErr);
+    }
+    const body = JSON.parse(res.getContentText());
+    const text = (body.content || []).filter(p => p.type === 'text').map(p => p.text).join('\n');
+    const a = text.indexOf('{'), z = text.lastIndexOf('}');
+    if (a >= 0 && z > a) {
+      try { return JSON.parse(text.slice(a, z + 1)); } catch (err) { lastErr = 'AI JSON broken: ' + text.slice(0, 80); continue; }
+    }
+    lastErr = 'AI answer has no JSON (stop: ' + body.stop_reason + '): ' + text.slice(0, 80);
+  }
+  throw new Error(lastErr);
 }
 
 function buildPrompt_(ss) {
@@ -139,7 +154,7 @@ function needsReview_(r, sms) {
   const type = String(r.type || ''), cat = String(r.category || ''), note = String(r.note || '');
   if (!type || cat === 'Unknown' || /AI failed/i.test(note)) return true;
   if (/· rule$/.test(note)) return false; // a merchant rule he saved himself
-  if (r.unsure === true || /unsure|not sure|uncertain|estimate|purpose\?|غير متأكد|تقدير/i.test(note)) return true;
+  if (r.unsure === true || /unsure|not sure|uncertain|unclear|not identified|unidentified|unknown|check (the|what)|estimate|purpose\?|غير متأكد|غير واضح|تقدير/i.test(note)) return true;
   if (/^(Lending Out|Lending Back|Loan In)$/.test(type)) return true;
   // money sent to a person: an outgoing transfer SMS that is not between his own accounts
   if (type !== 'Transfer' && type !== 'To Engine' && type !== 'From Engine' && cat !== 'Others' && /(حوالة صادرة|Debit Transfer|Outgoing .*Transfer)/i.test(String(sms || ''))) return true;
@@ -154,6 +169,18 @@ function reply_(obj) {
 function testClassify() {
   const sms = 'شراء عبر نقاط بيع\nبطاقة 5057* مدى;أثير\nمن Cafe AlQah*\nمبلغ 11 SAR\nفي 26-12-06 22:58\nإيداع 1.65 SAR فى حساب الادخار';
   Logger.log(JSON.stringify(classify_(sms, 'alinma'), null, 2));
+}
+
+// Reads the rows whose note says «AI failed», asks the AI again and only LOGS the answers (writes nothing).
+function testFailedRows() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ENTRY_SHEET);
+  const v = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 15).getValues();
+  v.forEach((r, i) => {
+    if (!/AI failed/i.test(String(r[13]))) return;
+    let out;
+    try { out = JSON.stringify(classify_(String(r[14]), 'SMS')); } catch (err) { out = 'ERR ' + err; }
+    Logger.log('row ' + (i + 2) + ' → ' + out);
+  });
 }
 
 // Run once to test the full path (writes one row to Data_Entry)
